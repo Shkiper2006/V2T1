@@ -85,6 +85,305 @@ Swagger UI: `http://localhost:8000/docs`
 
 Healthcheck: `GET /api/v1/health`
 
+---
+
+## Подробная инструкция «с нуля» для установки на сервер (для новичка)
+
+Ниже — пошаговый сценарий, который можно выполнять буквально по пунктам, даже без опыта программирования.
+
+### 0) Что вам понадобится заранее
+
+Подготовьте:
+1. **Сервер (VPS)** с Ubuntu 22.04/24.04, минимум 2 CPU, 4 GB RAM.
+2. **Домен** (например `bot.yourdomain.ru`) и доступ к панели DNS.
+3. Аккаунты и доступы:
+   - Max Bot API (токен бота + секрет подписи webhook);
+   - Yandex Cloud (SpeechKit + сервисный ключ/API key + `folder_id`);
+   - Yandex 360 / Яндекс Диск (куда будут складываться заметки);
+   - YooKassa (shop id + secret key);
+4. Локальный компьютер с Terminal (macOS/Linux) или PowerShell (Windows).
+
+> Важно: не публикуйте секреты (токены/ключи) в открытый доступ и не отправляйте их в мессенджеры.
+
+### 1) Первичная настройка сервера Ubuntu
+
+Подключитесь по SSH (данные выдаёт хостинг):
+
+```bash
+ssh root@<IP_СЕРВЕРА>
+```
+
+Обновите пакеты:
+
+```bash
+apt update && apt upgrade -y
+```
+
+Создайте отдельного пользователя (безопаснее, чем работать из root):
+
+```bash
+adduser deploy
+usermod -aG sudo deploy
+```
+
+Разрешите firewall:
+
+```bash
+ufw allow OpenSSH
+ufw allow 80
+ufw allow 443
+ufw enable
+```
+
+### 2) Установка Docker и Docker Compose plugin
+
+Выполните:
+
+```bash
+apt install -y ca-certificates curl gnupg
+install -m 0755 -d /etc/apt/keyrings
+curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+chmod a+r /etc/apt/keyrings/docker.asc
+
+echo \
+  "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu \
+  $(. /etc/os-release && echo "$VERSION_CODENAME") stable" | tee /etc/apt/sources.list.d/docker.list > /dev/null
+
+apt update
+apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+```
+
+Проверка:
+
+```bash
+docker --version
+docker compose version
+```
+
+### 3) Клонирование проекта на сервер
+
+Переключитесь на пользователя `deploy`:
+
+```bash
+su - deploy
+```
+
+Склонируйте репозиторий:
+
+```bash
+git clone <URL_ВАШЕГО_GITHUB_РЕПО>
+cd V2T1/voice-notes-bot
+```
+
+Создайте `.env`:
+
+```bash
+cp .env.example .env
+```
+
+### 4) Подключение Max Bot API
+
+1. В кабинете Max создайте бота.
+2. Получите:
+   - `MAX_BOT_TOKEN`
+   - `MAX_WEBHOOK_SECRET`
+3. После запуска сервиса (на шаге 9) задайте webhook URL:
+   - `https://bot.yourdomain.ru/api/v1/webhooks/max`
+4. Убедитесь, что Max шлёт подпись в заголовке `X-Max-Signature`.
+
+Что внести в `.env`:
+- `MAX_BOT_TOKEN=...`
+- `MAX_WEBHOOK_SECRET=...`
+
+### 5) Подключение Yandex SpeechKit (распознавание речи)
+
+1. Войдите в Yandex Cloud.
+2. Создайте каталог (folder), запомните `folder_id`.
+3. Подключите сервис SpeechKit.
+4. Создайте API-ключ/сервисный ключ с правами на STT.
+
+Что внести в `.env`:
+- `YANDEX_API_KEY=...`
+- `YANDEX_FOLDER_ID=...`
+
+Проверка перед боем: отправьте короткое тестовое аудио, убедитесь, что ответ содержит текст распознавания.
+
+### 6) Подключение Яндекс Заметок / Диска
+
+В текущем проекте заметка создаётся как текстовый файл через Yandex Disk API.
+
+1. Подготовьте OAuth-токен/доступ к Яндекс Диску (с правами записи).
+2. Укажите путь папки, куда будут сохраняться заметки.
+3. Убедитесь, что токен не истёк и имеет доступ к записи файлов.
+
+Что внести в `.env`:
+- используйте API-ключ/токен Яндекса в `YANDEX_API_KEY` (или отдельный секрет, если вы расширите конфиг).
+
+### 7) Подключение YooKassa (оплата подписок)
+
+1. Зарегистрируйте магазин в YooKassa.
+2. В личном кабинете получите:
+   - `shopId`
+   - `secret key`
+3. Настройте webhook в YooKassa на URL:
+   - `https://bot.yourdomain.ru/api/v1/webhooks/payment`
+4. Включите события успешной оплаты (`payment.succeeded`).
+
+Что внести в `.env`:
+- `YOOKASSA_SHOP_ID=...`
+- `YOOKASSA_SECRET=...`
+
+### 8) Заполнение `.env` полностью
+
+Откройте файл:
+
+```bash
+nano .env
+```
+
+Минимально заполните все обязательные параметры:
+
+```env
+ENVIRONMENT=production
+API_PREFIX=/api/v1
+
+DATABASE_URL=postgresql+asyncpg://postgres:postgres@postgres:5432/voice_notes
+SYNC_DATABASE_URL=postgresql://postgres:postgres@postgres:5432/voice_notes
+REDIS_URL=redis://redis:6379/0
+CELERY_BROKER_URL=redis://redis:6379/1
+CELERY_RESULT_BACKEND=redis://redis:6379/2
+
+MAX_BOT_TOKEN=...
+MAX_BOT_API_BASE=https://botapi.max.ru
+MAX_WEBHOOK_SECRET=...
+
+YANDEX_API_KEY=...
+YANDEX_FOLDER_ID=...
+YANDEX_NOTES_API_URL=https://cloud-api.yandex.net/v1/disk/resources/upload
+
+YOOKASSA_SHOP_ID=...
+YOOKASSA_SECRET=...
+
+ENCRYPTION_KEY=...
+FREE_MESSAGES_LIMIT=10
+RATE_LIMIT_PER_MINUTE=30
+SUBSCRIPTION_BASIC_PRICE=299
+SUBSCRIPTION_PRO_PRICE=599
+SUBSCRIPTION_BUSINESS_PRICE=1490
+```
+
+Сгенерировать `ENCRYPTION_KEY` можно командой:
+
+```bash
+python3 - <<'PY'
+from cryptography.fernet import Fernet
+print(Fernet.generate_key().decode())
+PY
+```
+
+### 9) Запуск сервиса
+
+Из папки `voice-notes-bot`:
+
+```bash
+docker compose up -d --build
+```
+
+Проверка контейнеров:
+
+```bash
+docker compose ps
+```
+
+Проверка здоровья API:
+
+```bash
+curl http://localhost:8000/api/v1/health
+```
+
+Ожидается JSON со статусом `ok`.
+
+### 10) Подключение домена и HTTPS (Nginx + Certbot)
+
+#### 10.1 DNS
+В панели домена создайте `A`-запись:
+- `bot.yourdomain.ru` → IP вашего сервера.
+
+#### 10.2 Установка Nginx + Certbot
+
+```bash
+sudo apt install -y nginx certbot python3-certbot-nginx
+```
+
+#### 10.3 Конфиг Nginx
+
+Создайте файл `/etc/nginx/sites-available/voice-notes-bot`:
+
+```nginx
+server {
+    listen 80;
+    server_name bot.yourdomain.ru;
+
+    location / {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+Активируйте:
+
+```bash
+sudo ln -s /etc/nginx/sites-available/voice-notes-bot /etc/nginx/sites-enabled/
+sudo nginx -t
+sudo systemctl reload nginx
+```
+
+#### 10.4 HTTPS сертификат
+
+```bash
+sudo certbot --nginx -d bot.yourdomain.ru
+```
+
+После этого у вас будет рабочий HTTPS URL для webhook’ов Max и YooKassa.
+
+### 11) Финальное подключение webhook’ов
+
+После HTTPS настройки:
+1. В Max укажите webhook:
+   - `https://bot.yourdomain.ru/api/v1/webhooks/max`
+2. В YooKassa укажите webhook:
+   - `https://bot.yourdomain.ru/api/v1/webhooks/payment`
+
+### 12) Проверка «всё работает» (чек-лист)
+
+1. Открывается Swagger: `https://bot.yourdomain.ru/docs`
+2. Работает health: `https://bot.yourdomain.ru/api/v1/health`
+3. Голос из Max приходит в webhook (смотрите логи).
+4. Worker обрабатывает задачу без ошибок.
+5. На Яндекс Диске появляется заметка-файл.
+6. Успешный платёж в YooKassa меняет подписку пользователя.
+
+Проверка логов:
+
+```bash
+docker compose logs -f app
+docker compose logs -f worker
+```
+
+### 13) Если что-то не работает
+
+- `401/403` в webhook — проверьте `MAX_WEBHOOK_SECRET` и подпись `X-Max-Signature`.
+- Ошибки STT — проверьте `YANDEX_API_KEY`, `YANDEX_FOLDER_ID`, права ключа.
+- Нет заметок в Яндексе — проверьте права на запись в Диск/папку.
+- Платежи не активируют подписку — проверьте webhook URL и событие `payment.succeeded` в YooKassa.
+- Контейнеры не поднимаются — проверьте `.env` и `docker compose logs`.
+
+---
+
 ## Переменные окружения
 
 См. `.env.example`:
@@ -171,4 +470,3 @@ git push -u origin main
 - Структурированное логирование
 - Шифрование токенов в БД (`CryptoService`)
 - Rate limiting через `slowapi`
-
