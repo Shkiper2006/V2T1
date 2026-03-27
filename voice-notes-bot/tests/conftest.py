@@ -1,0 +1,16 @@
+import os
+
+os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///./test.db")
+os.environ.setdefault("SYNC_DATABASE_URL", "sqlite:///./test.db")
+os.environ.setdefault("REDIS_URL", "redis://localhost:6379/0")
+os.environ.setdefault("CELERY_BROKER_URL", "redis://localhost:6379/1")
+os.environ.setdefault("CELERY_RESULT_BACKEND", "redis://localhost:6379/2")
+os.environ.setdefault("YANDEX_API_KEY", "test")
+os.environ.setdefault("YANDEX_FOLDER_ID", "folder")
+os.environ.setdefault("YANDEX_NOTES_API_URL", "https://example.com/upload")
+os.environ.setdefault("YOOKASSA_SHOP_ID", "shop")
+os.environ.setdefault("YOOKASSA_SECRET", "secret")
+os.environ.setdefault("MAX_BOT_TOKEN", "token")
+os.environ.setdefault("MAX_BOT_API_BASE", "https://example.com")
+os.environ.setdefault("MAX_WEBHOOK_SECRET", "secret")
+os.environ.setdefault("ENCRYPTION_KEY", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa=")
